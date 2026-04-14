@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>BanditRPC</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #0f0f13;
+    --surface:   #17171f;
+    --border:    #2a2a38;
+    --accent:    #5865f2;
+    --accent2:   #eb459e;
+    --green:     #57f287;
+    --red:       #ed4245;
+    --text:      #e8e8f0;
+    --muted:     #6b6b80;
+    --radius:    10px;
+  }
+
+  html, body { height: 100%; background: var(--bg); color: var(--text);
+               font-family: 'Syne', sans-serif; user-select: none; overflow: hidden; }
+
+  /* ── Title bar ── */
+  #titlebar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 16px; -webkit-app-region: drag;
+    border-bottom: 1px solid var(--border);
+  }
+  #titlebar .logo { display: flex; align-items: center; gap: 8px; font-weight: 800;
+                    font-size: 15px; letter-spacing: 0.05em; }
+  #titlebar .logo span { color: var(--accent); }
+  #titlebar .wm-btns { display: flex; gap: 6px; -webkit-app-region: no-drag; }
+  .wm-btn { width: 12px; height: 12px; border-radius: 50%; border: none;
+            cursor: pointer; transition: opacity .15s; }
+  .wm-btn:hover { opacity: 0.75; }
+  #btn-min { background: #f5a623; }
+  #btn-close { background: var(--red); }
+</style>
+</head>
+<body>
+
+<style>
+  /* ── Scrollable content ── */
+  #app { height: calc(100vh - 45px); overflow-y: auto; padding: 16px; display: flex;
+         flex-direction: column; gap: 14px; }
+  #app::-webkit-scrollbar { width: 4px; }
+  #app::-webkit-scrollbar-track { background: transparent; }
+  #app::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  /* ── Status badge ── */
+  #status-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 10px 14px;
+  }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red);
+                transition: background .3s; box-shadow: 0 0 0 0 var(--red); }
+  .status-dot.connected { background: var(--green);
+    animation: pulse 2s infinite; box-shadow: 0 0 0 0 var(--green); }
+  @keyframes pulse {
+    0%   { box-shadow: 0 0 0 0 rgba(87,242,135,.5); }
+    70%  { box-shadow: 0 0 0 6px rgba(87,242,135,0); }
+    100% { box-shadow: 0 0 0 0 rgba(87,242,135,0); }
+  }
+  #status-label { font-size: 12px; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
+  #status-label b { color: var(--text); }
+
+  /* ── Section ── */
+  .section { background: var(--surface); border: 1px solid var(--border);
+             border-radius: var(--radius); padding: 14px; display: flex;
+             flex-direction: column; gap: 10px; }
+  .section-title { font-size: 10px; font-weight: 700; letter-spacing: .12em;
+                   text-transform: uppercase; color: var(--muted); }
+
+  /* ── Inputs ── */
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 11px; color: var(--muted); }
+  input[type=text], input[type=url] {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); font-family: 'JetBrains Mono', monospace; font-size: 12px;
+    padding: 8px 10px; outline: none; transition: border-color .15s; width: 100%;
+  }
+  input:focus { border-color: var(--accent); }
+
+  /* ── Row of two fields ── */
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  /* ── Toggle ── */
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; }
+  .toggle-row label { font-size: 12px; color: var(--muted); }
+  .toggle { position: relative; width: 36px; height: 20px; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: var(--border); border-radius: 20px;
+            cursor: pointer; transition: .2s; }
+  .slider::before { content:''; position:absolute; width:14px;height:14px;
+    left:3px;bottom:3px; background:white; border-radius:50%; transition:.2s; }
+  .toggle input:checked + .slider { background: var(--accent); }
+  .toggle input:checked + .slider::before { transform: translateX(16px); }
+</style>
+
+<style>
+  /* ── Buttons ── */
+  .btn { border: none; border-radius: 6px; padding: 9px 16px; font-family: 'Syne',sans-serif;
+         font-size: 13px; font-weight: 700; cursor: pointer; transition: opacity .15s, transform .1s; }
+  .btn:active { transform: scale(.97); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn-primary   { background: var(--accent);  color: white; }
+  .btn-danger    { background: var(--red);     color: white; }
+  .btn-success   { background: var(--green);   color: #0f0f13; }
+  .btn-full      { width: 100%; }
+  .btn:hover:not(:disabled) { opacity: .85; }
+
+  /* ── Preview card ── */
+  #preview {
+    background: #1e1f26; border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 12px; display: flex; gap: 12px; align-items: center; min-height: 72px;
+  }
+  #preview-img-wrap { position: relative; flex-shrink: 0; }
+  #preview-large { width: 56px; height: 56px; border-radius: 8px; object-fit: cover;
+                   background: var(--border); display: flex; align-items: center;
+                   justify-content: center; font-size: 22px; }
+  #preview-small { position: absolute; bottom: -4px; right: -4px; width: 20px; height: 20px;
+                   border-radius: 50%; border: 2px solid #1e1f26; background: var(--border);
+                   font-size: 9px; display: flex; align-items: center; justify-content: center; }
+  #preview-text { flex: 1; min-width: 0; }
+  #preview-name { font-size: 12px; font-weight: 700; color: var(--text); white-space: nowrap;
+                  overflow: hidden; text-overflow: ellipsis; }
+  #preview-details { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  #preview-state   { font-size: 11px; color: var(--muted); }
+  #preview-elapsed { font-size: 10px; color: var(--muted); margin-top: 2px;
+                     font-family: 'JetBrains Mono', monospace; }
+
+  /* ── Collapsible sections ── */
+  .section-header { display: flex; align-items: center; justify-content: space-between;
+                    cursor: pointer; user-select: none; }
+  .section-arrow { font-size: 10px; color: var(--muted); transition: transform .2s; }
+  .section.collapsed .section-arrow { transform: rotate(-90deg); }
+  .section-body { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+  .section.collapsed .section-body { display: none; margin-top: 0; }
+
+  /* ── Presets ── */
+  .preset-slot { display: flex; align-items: center; gap: 6px; }
+  .preset-name { flex: 1; }
+  .btn-sm { padding: 5px 10px; font-size: 11px; border-radius: 5px; }
+  .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--muted); }
+  .btn-ghost:hover:not(:disabled) { border-color: var(--accent); color: var(--text); opacity: 1; }
+  .btn-ghost.loaded { border-color: var(--accent); color: var(--accent); }
+  #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%) translateY(40px);
+           background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+           padding: 8px 16px; font-size: 12px; opacity: 0; transition: all .25s;
+           pointer-events: none; white-space: nowrap; z-index: 999; }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #toast.ok  { border-color: var(--green); color: var(--green); }
+  #toast.err { border-color: var(--red);   color: var(--red); }
+</style>
+
+<!-- ── Titlebar ── -->
+<div id="titlebar">
+  <div class="logo">Bandit<span>RPC</span></div>
+  <div class="wm-btns">
+    <button class="wm-btn" id="btn-min"   title="Minimise to tray"></button>
+    <button class="wm-btn" id="btn-close" title="Quit"></button>
+  </div>
+</div>
+
+<!-- ── Main content ── -->
+<div id="app">
+
+  <!-- Status -->
+  <div id="status-bar">
+    <div style="display:flex;align-items:center;gap:8px;">
+      <div class="status-dot" id="dot"></div>
+      <span id="status-label"><b id="status-text">Disconnected</b></span>
+    </div>
+    <button class="btn btn-danger" id="btn-disconnect" disabled>Disconnect</button>
+  </div>
+
+  <!-- Connection -->
+  <div class="section" id="section-connection">
+    <div class="section-header" onclick="toggleSection('section-connection')">
+      <div class="section-title">Connection</div>
+      <span class="section-arrow">▼</span>
+    </div>
+    <div class="section-body">
+      <div class="field">
+        <label>Application / Client ID</label>
+        <input id="client-id" type="text" placeholder="e.g. 1234567890123456789" spellcheck="false" />
+      </div>
+      <button class="btn btn-primary btn-full" id="btn-connect">Connect</button>
+      <div class="toggle-row" style="margin-top:2px;">
+        <label>Start with Windows</label>
+        <label class="toggle"><input type="checkbox" id="f-startup" /><span class="slider"></span></label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Presets -->
+  <div class="section" id="section-presets">
+    <div class="section-header" onclick="toggleSection('section-presets')">
+      <div class="section-title">Presets</div>
+      <span class="section-arrow">▼</span>
+    </div>
+    <div class="section-body">
+      <div id="preset-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+    </div>
+  </div>
+
+  <!-- Presence fields -->
+  <div class="section" id="section-presence">
+    <div class="section-header" onclick="toggleSection('section-presence')">
+      <div class="section-title">Presence</div>
+      <span class="section-arrow">▼</span>
+    </div>
+    <div class="section-body">
+      <div class="field">
+        <label>Details (line 1)</label>
+        <input id="f-details" type="text" placeholder="What you're doing" />
+      </div>
+      <div class="field">
+        <label>State (line 2)</label>
+        <input id="f-state" type="text" placeholder="Extra info" />
+      </div>
+      <div class="row">
+        <div class="field">
+          <label>Large Image Key</label>
+          <input id="f-large-key" type="text" placeholder="my_image" />
+        </div>
+        <div class="field">
+          <label>Large Image Text</label>
+          <input id="f-large-text" type="text" placeholder="Hover tooltip" />
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label>Small Image Key</label>
+          <input id="f-small-key" type="text" placeholder="icon_key" />
+        </div>
+        <div class="field">
+          <label>Small Image Text</label>
+          <input id="f-small-text" type="text" placeholder="Hover tooltip" />
+        </div>
+      </div>
+      <div class="toggle-row">
+        <label>Show elapsed time</label>
+        <label class="toggle"><input type="checkbox" id="f-elapsed" checked /><span class="slider"></span></label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Buttons -->
+  <div class="section" id="section-buttons">
+    <div class="section-header" onclick="toggleSection('section-buttons')">
+      <div class="section-title">Buttons (optional)</div>
+      <span class="section-arrow">▼</span>
+    </div>
+    <div class="section-body">
+      <div class="row">
+        <div class="field"><label>Button 1 Label</label><input id="f-b1l" type="text" placeholder="Visit site" /></div>
+        <div class="field"><label>Button 1 URL</label><input id="f-b1u" type="url" placeholder="https://..." /></div>
+      </div>
+      <div class="row">
+        <div class="field"><label>Button 2 Label</label><input id="f-b2l" type="text" placeholder="GitHub" /></div>
+        <div class="field"><label>Button 2 URL</label><input id="f-b2u" type="url" placeholder="https://..." /></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Preview -->
+  <div class="section" id="section-preview">
+    <div class="section-header" onclick="toggleSection('section-preview')">
+      <div class="section-title">Preview</div>
+      <span class="section-arrow">▼</span>
+    </div>
+    <div class="section-body">
+      <div id="preview">
+        <div id="preview-img-wrap">
+          <div id="preview-large">🎮</div>
+          <div id="preview-small">🔵</div>
+        </div>
+        <div id="preview-text">
+          <div id="preview-name">BanditRPC</div>
+          <div id="preview-details">—</div>
+          <div id="preview-state">—</div>
+          <div id="preview-elapsed">00:00 elapsed</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Apply button -->
+  <button class="btn btn-success btn-full" id="btn-apply" disabled>Apply Presence</button>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let connected = false;
+let elapsedInterval = null;
+let startTime = null;
+
+// ── Collapsible sections ──────────────────────────────────────────────────────
+
+const SECTIONS = ['section-connection','section-presets','section-presence','section-buttons','section-preview'];
+
+function toggleSection(id) {
+  const el = $(id);
+  el.classList.toggle('collapsed');
+  saveCollapsedState();
+}
+
+function saveCollapsedState() {
+  const cfg = gatherConfig();
+  cfg._presets = presets;
+  cfg._collapsed = {};
+  SECTIONS.forEach(id => cfg._collapsed[id] = $(id).classList.contains('collapsed'));
+  window.rpc.saveConfig(cfg);
+}
+
+function applyCollapsedState(state) {
+  if (!state) return;
+  SECTIONS.forEach(id => {
+    if (state[id]) $(id).classList.add('collapsed');
+    else $(id).classList.remove('collapsed');
+  });
+}
+
+// ── Toast ─────────────────────────────────────────────────────────────────────
+function toast(msg, type = 'ok') {
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = `show ${type}`;
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.className = '', 2800);
+}
+
+// ── Status UI ─────────────────────────────────────────────────────────────────
+function setConnected(val) {
+  connected = val;
+  $('dot').classList.toggle('connected', val);
+  $('status-text').textContent = val ? 'Connected' : 'Disconnected';
+  $('btn-connect').disabled = val;
+  $('btn-disconnect').disabled = !val;
+  $('btn-apply').disabled = !val;
+  if (val) {
+    startTime = Date.now();
+    elapsedInterval = setInterval(updateElapsed, 1000);
+  } else {
+    clearInterval(elapsedInterval);
+    $('preview-elapsed').textContent = '00:00 elapsed';
+  }
+}
+
+// ── Elapsed timer ─────────────────────────────────────────────────────────────
+function updateElapsed() {
+  if (!startTime) return;
+  const s = Math.floor((Date.now() - startTime) / 1000);
+  const m = Math.floor(s / 60).toString().padStart(2, '0');
+  const sec = (s % 60).toString().padStart(2, '0');
+  $('preview-elapsed').textContent = `${m}:${sec} elapsed`;
+}
+
+// ── Live preview ──────────────────────────────────────────────────────────────
+function updatePreview() {
+  $('preview-details').textContent = $('f-details').value || '—';
+  $('preview-state').textContent   = $('f-state').value   || '—';
+  const lk = $('f-large-key').value.trim();
+  const sk = $('f-small-key').value.trim();
+  $('preview-large').textContent = lk ? `[${lk.slice(0,4)}]` : '🎮';
+  $('preview-small').style.display = sk ? 'flex' : 'none';
+}
+
+['f-details','f-state','f-large-key','f-small-key'].forEach(id =>
+  $(id).addEventListener('input', updatePreview)
+);
+
+// ── Connect ───────────────────────────────────────────────────────────────────
+$('btn-connect').addEventListener('click', async () => {
+  const id = $('client-id').value.trim();
+  if (!id) { toast('Enter a Client ID first', 'err'); return; }
+  $('btn-connect').disabled = true;
+  $('btn-connect').textContent = 'Connecting…';
+  const res = await window.rpc.connect(id);
+  $('btn-connect').textContent = 'Connect';
+  if (res.ok) {
+    toast('Connected to Discord!', 'ok');
+  } else {
+    toast(`Failed: ${res.error}`, 'err');
+    $('btn-connect').disabled = false;
+  }
+});
+
+// ── Disconnect ────────────────────────────────────────────────────────────────
+$('btn-disconnect').addEventListener('click', async () => {
+  await window.rpc.disconnect();
+  setConnected(false);
+  toast('Disconnected', 'ok');
+});
+
+// ── Apply presence ────────────────────────────────────────────────────────────
+$('btn-apply').addEventListener('click', async () => {
+  const data = {
+    details:      $('f-details').value.trim(),
+    state:        $('f-state').value.trim(),
+    largeImageKey:$('f-large-key').value.trim(),
+    largeText:    $('f-large-text').value.trim(),
+    smallImageKey:$('f-small-key').value.trim(),
+    smallText:    $('f-small-text').value.trim(),
+    button1Label: $('f-b1l').value.trim(),
+    button1Url:   $('f-b1u').value.trim(),
+    button2Label: $('f-b2l').value.trim(),
+    button2Url:   $('f-b2u').value.trim(),
+    showElapsed:  $('f-elapsed').checked,
+  };
+  const res = await window.rpc.setActivity(data);
+  if (res.ok) toast('Presence updated ✓', 'ok');
+  else        toast(`Error: ${res.error}`, 'err');
+});
+
+// ── RPC status listener ───────────────────────────────────────────────────────
+window.rpc.onStatus(d => setConnected(d.connected));
+
+// ── Window buttons ────────────────────────────────────────────────────────────
+$('btn-min').addEventListener('click', () => window.rpc.minimize());
+$('btn-close').addEventListener('click', () => window.rpc.quit());
+
+// ── Persistence ───────────────────────────────────────────────────────────────
+
+const FIELDS = ['client-id','f-details','f-state','f-large-key','f-large-text',
+                'f-small-key','f-small-text','f-b1l','f-b1u','f-b2l','f-b2u'];
+
+function gatherConfig() {
+  const cfg = {};
+  FIELDS.forEach(id => cfg[id] = $(id).value);
+  cfg['f-elapsed'] = $('f-elapsed').checked;
+  return cfg;
+}
+
+function applyConfig(cfg) {
+  if (!cfg || !Object.keys(cfg).length) return;
+  FIELDS.forEach(id => { if (cfg[id] !== undefined) $(id).value = cfg[id]; });
+  if (cfg['f-elapsed'] !== undefined) $('f-elapsed').checked = cfg['f-elapsed'];
+  updatePreview();
+}
+
+// Auto-save on any input change
+[...FIELDS.map(id => $(id)), $('f-elapsed')].forEach(el => {
+  el.addEventListener('change', () => window.rpc.saveConfig(gatherConfig()));
+});
+// Also save on text input (not just blur)
+FIELDS.forEach(id => $(id).addEventListener('input', () => window.rpc.saveConfig(gatherConfig())));
+
+// ── Startup toggle ────────────────────────────────────────────────────────────
+
+$('f-startup').addEventListener('change', async (e) => {
+  await window.rpc.setStartup(e.target.checked);
+  window.rpc.saveConfig(gatherConfig());
+});
+
+// ── Presets ───────────────────────────────────────────────────────────────────
+
+const MAX_PRESETS = 5;
+let presets = []; // array of { name, data } | null, length = MAX_PRESETS
+
+function gatherPresenceFields() {
+  const presenceFields = ['f-details','f-state','f-large-key','f-large-text',
+                          'f-small-key','f-small-text','f-b1l','f-b1u','f-b2l','f-b2u'];
+  const data = {};
+  presenceFields.forEach(id => data[id] = $(id).value);
+  data['f-elapsed'] = $('f-elapsed').checked;
+  return data;
+}
+
+function applyPresenceFields(data) {
+  const presenceFields = ['f-details','f-state','f-large-key','f-large-text',
+                          'f-small-key','f-small-text','f-b1l','f-b1u','f-b2l','f-b2u'];
+  presenceFields.forEach(id => { if (data[id] !== undefined) $(id).value = data[id]; });
+  if (data['f-elapsed'] !== undefined) $('f-elapsed').checked = data['f-elapsed'];
+  updatePreview();
+}
+
+function savePresets() {
+  const cfg = gatherConfig();
+  cfg._presets = presets;
+  cfg._collapsed = {};
+  SECTIONS.forEach(id => cfg._collapsed[id] = $(id).classList.contains('collapsed'));
+  window.rpc.saveConfig(cfg);
+}
+
+function renderPresets() {
+  const list = $('preset-list');
+  list.innerHTML = '';
+  for (let i = 0; i < MAX_PRESETS; i++) {
+    const p = presets[i];
+    const row = document.createElement('div');
+    row.className = 'preset-slot';
+
+    if (p) {
+      // Filled slot — name input + Load + Delete
+      const nameInput = document.createElement('input');
+      nameInput.type = 'text';
+      nameInput.className = 'preset-name';
+      nameInput.value = p.name;
+      nameInput.placeholder = `Preset ${i + 1}`;
+      nameInput.addEventListener('change', () => {
+        presets[i].name = nameInput.value || `Preset ${i + 1}`;
+        savePresets();
+      });
+
+      const loadBtn = document.createElement('button');
+      loadBtn.className = 'btn btn-sm btn-ghost';
+      loadBtn.textContent = 'Load';
+      loadBtn.addEventListener('click', () => {
+        applyPresenceFields(presets[i].data);
+        window.rpc.saveConfig(gatherConfig());
+        toast(`Loaded "${presets[i].name}"`, 'ok');
+        // Flash the button
+        loadBtn.classList.add('loaded');
+        setTimeout(() => loadBtn.classList.remove('loaded'), 1200);
+      });
+
+      const saveBtn = document.createElement('button');
+      saveBtn.className = 'btn btn-sm btn-primary';
+      saveBtn.textContent = 'Save';
+      saveBtn.addEventListener('click', () => {
+        presets[i] = { name: nameInput.value || `Preset ${i + 1}`, data: gatherPresenceFields() };
+        savePresets();
+        toast(`Saved "${presets[i].name}"`, 'ok');
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'btn btn-sm btn-danger';
+      delBtn.textContent = '✕';
+      delBtn.addEventListener('click', () => {
+        presets[i] = null;
+        savePresets();
+        renderPresets();
+        toast('Preset deleted', 'ok');
+      });
+
+      row.append(nameInput, loadBtn, saveBtn, delBtn);
+    } else {
+      // Empty slot
+      const emptyLabel = document.createElement('span');
+      emptyLabel.style.cssText = 'flex:1;font-size:12px;color:var(--muted);font-family:"JetBrains Mono",monospace;';
+      emptyLabel.textContent = `Slot ${i + 1} — empty`;
+
+      const saveBtn = document.createElement('button');
+      saveBtn.className = 'btn btn-sm btn-ghost';
+      saveBtn.textContent = 'Save current';
+      saveBtn.addEventListener('click', () => {
+        presets[i] = { name: `Preset ${i + 1}`, data: gatherPresenceFields() };
+        savePresets();
+        renderPresets();
+        toast(`Saved to slot ${i + 1}`, 'ok');
+      });
+
+      row.append(emptyLabel, saveBtn);
+    }
+
+    list.appendChild(row);
+  }
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+
+async function init() {
+  const [cfg, startup] = await Promise.all([window.rpc.loadConfig(), window.rpc.getStartup()]);
+  applyConfig(cfg);
+  applyCollapsedState(cfg._collapsed);
+  $('f-startup').checked = startup.enabled;
+  presets = Array.isArray(cfg._presets) ? cfg._presets : new Array(MAX_PRESETS).fill(null);
+  if (presets.length < MAX_PRESETS) presets = [...presets, ...new Array(MAX_PRESETS - presets.length).fill(null)];
+  renderPresets();
+  updatePreview();
+}
+
+init();
+</script>
+</body>
+</html>
