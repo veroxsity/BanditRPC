@@ -2,7 +2,7 @@
 
 A lightweight custom Discord Rich Presence manager for Windows. Set custom text, images, and buttons on your Discord profile without touching any code.
 
-![BanditRPC](assets/icon.png)
+<img src="assets/icon.png" width="80" alt="BanditRPC" />
 
 ## Features
 
